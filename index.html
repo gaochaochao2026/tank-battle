@@ -157,8 +157,8 @@ const EMPTY = 0, BRICK = 1, STEEL = 2, BASE = 5;
 let grid = [];            // 地图(含砖块可被打掉一半 → 用 2 个子格,这里简化为整格)
 let level = 1, score = 0, lives = 3;
 let state = "menu";       // menu | play | pause | over | win
-let player, bullets, enemies, powers, booms, spawnTimers;
-let enemySpawnQueue, spawnCooldown, keys = {};
+let player = null, bullets = [], enemies = [], powers = [], booms = [];
+let enemySpawnQueue = [], spawnCooldown = 0, keys = {};
 let baseAlive = true, flashUntil = 0;
 
 const EL = {
@@ -217,7 +217,12 @@ function tankBlocked(t, px, py) {
 // ---------------- 关卡 ----------------
 function loadLevel() {
   const m = MAPS[(level - 1) % MAPS.length];
-  grid = m.map(r => r.split("").map(Number));
+  grid = m.map(r => {
+    const a = r.split("").map(Number);
+    while (a.length < COLS) a.push(0);      // 容错:行长度不足时补齐
+    return a.slice(0, COLS);
+  });
+  while (grid.length < ROWS) grid.push(new Array(COLS).fill(0));
   // 基地:坑位外围砖 + 鹰
   const bx = 12, by = 24;
   grid[by][bx] = BASE;
@@ -278,9 +283,11 @@ function tryMove(t, dx, dy) {
 function alignMove(t, dir) {
   const [dx, dy] = DIRV[dir];
   if (t.dir !== dir) { t.dir = dir; }       // 允许原地转向
-  // 转向时向 8px 网格吸附,方便过缝
-  if (dx !== 0) t.y = Math.round(t.y / 8) * 8;
-  if (dy !== 0) t.x = Math.round(t.x / 8) * 8;
+  // 转向时向 8px 网格吸附,方便过缝(仅当吸附位置不撞墙时才应用)
+  let nx = t.x, ny = t.y;
+  if (dx !== 0) ny = Math.round(t.y / 8) * 8;
+  if (dy !== 0) nx = Math.round(t.x / 8) * 8;
+  if (!tankBlocked(t, nx, ny)) { t.x = nx; t.y = ny; }
   return tryMove(t, dx * t.speed, dy * t.speed);
 }
 
@@ -306,7 +313,6 @@ function dropPower(x, y) {
 
 // ---------------- 敌人 AI ----------------
 function aiThink(e) {
-  if (e.freeze > 0) return;
   if (!e.cd-- || Math.random() < 0.01) {
     e.cd = 40 + (Math.random() * 80 | 0);
     // 追踪玩家方向偏好
@@ -375,11 +381,11 @@ function update() {
 
   // ---- 敌人 ----
   spawnEnemy();
-  let allFrozen = powers.some(p => p.t === "freeze" && p.life > 0 && p.on);
   for (const e of enemies) {
     if (e.dead) continue;
     if (e.shield > 0) e.shield--;
-    if (!allFrozen) aiThink(e);
+    if (e.freeze > 0) { e.freeze--; continue; }
+    aiThink(e);
   }
   enemies = enemies.filter(e => !e.dead);
 
@@ -583,6 +589,7 @@ function loop(ts) {
   draw();
   requestAnimationFrame(loop);
 }
+loadLevel();          // 预载第一关地图作为菜单背景
 updHUD();
 requestAnimationFrame(loop);
 </script>
